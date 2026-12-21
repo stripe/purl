@@ -53,14 +53,28 @@ impl PaymentProtocol for MppProtocol {
             .get_header(WWW_AUTHENTICATE_HEADER)
             .ok_or_else(|| PurlError::Http("Missing WWW-Authenticate header".to_string()))?;
 
-        // Parse the challenge using mpp-rs
-        let challenge = mpp::parse_www_authenticate(header)
-            .map_err(|e| PurlError::Http(format!("Failed to parse MPP challenge: {}", e)))?;
+        let mut challenges: Vec<Box<dyn PaymentChallenge>> = Vec::new();
+        let mut first_error = None;
+        for challenge in mpp::parse_www_authenticate_all([header.as_str()]) {
+            let validated = challenge
+                .map_err(|e| PurlError::Http(format!("Failed to parse MPP challenge: {e}")))
+                .and_then(MppChallenge::from_mpp_challenge);
 
-        // Wrap in MppChallenge to preserve native challenge
-        let mpp_challenge = MppChallenge::from_mpp_challenge(challenge)?;
+            match validated {
+                Ok(challenge) => challenges.push(Box::new(challenge)),
+                Err(error) => {
+                    first_error.get_or_insert(error);
+                }
+            }
+        }
 
-        Ok(vec![Box::new(mpp_challenge) as Box<dyn PaymentChallenge>])
+        if challenges.is_empty() {
+            return Err(first_error.unwrap_or_else(|| {
+                PurlError::Http("No Payment challenges in WWW-Authenticate header".to_string())
+            }));
+        }
+
+        Ok(challenges)
     }
 
     #[allow(deprecated)]
@@ -233,6 +247,57 @@ mod tests {
         let body = r#"{"x402Version": 1, "error": "Payment Required", "accepts": []}"#;
         let response = make_response(402, vec![], body);
         assert!(!protocol.should_handle(&response));
+    }
+
+    #[test]
+    fn test_selects_requested_tempo_network_from_combined_offers() {
+        use crate::config::EvmConfig;
+        use crate::negotiator::PaymentNegotiator;
+        use crate::Config;
+        use mpp::protocol::core::Base64UrlJson;
+
+        let offer = |id: &str, method: &str, chain_id: u64| {
+            let request = Base64UrlJson::from_value(&serde_json::json!({
+                "amount": "10000",
+                "currency": "USDC",
+                "recipient": "0x1111111111111111111111111111111111111111",
+                "methodDetails": { "chainId": chain_id }
+            }))
+            .unwrap();
+            mpp::format_www_authenticate(&mpp::PaymentChallenge::new(
+                id.to_string(),
+                "api",
+                method,
+                "charge",
+                request,
+            ))
+            .unwrap()
+        };
+        let header = [
+            offer("testnet", "tempo", 42431),
+            offer("unsupported", "evm", 4217),
+            r#"Payment id="invalid", realm="api", method="tempo", intent="charge", request="e30""#
+                .to_string(),
+            offer("mainnet", "tempo", 4217),
+        ]
+        .join(", ");
+        let response = make_response(402, vec![("www-authenticate", &header)], "");
+        let challenges = MppProtocol.parse_challenges(&response).unwrap();
+        assert_eq!(challenges.len(), 3);
+
+        let config = Config {
+            evm: Some(EvmConfig { keystore: None }),
+            ..Default::default()
+        };
+        for network in ["tempo", "eip155:4217"] {
+            let selected = PaymentNegotiator::new(&config)
+                .with_allowed_networks(&[network.to_string()])
+                .select_challenge(&challenges)
+                .unwrap();
+            let selected = selected.as_any().downcast_ref::<MppChallenge>().unwrap();
+            assert_eq!(selected.inner.id, "mainnet");
+            assert_eq!(selected.network(), "eip155:4217");
+        }
     }
 
     #[test]

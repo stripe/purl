@@ -115,12 +115,7 @@ impl<'a> PaymentNegotiator<'a> {
         available_methods: &[PaymentMethod],
     ) -> bool {
         // Check network filter
-        if !self.allowed_networks.is_empty()
-            && !self
-                .allowed_networks
-                .iter()
-                .any(|n| n == challenge.network())
-        {
+        if !self.matches_network_filter(challenge.network()) {
             return false;
         }
 
@@ -152,12 +147,7 @@ impl<'a> PaymentNegotiator<'a> {
         available_methods: &[PaymentMethod],
     ) -> bool {
         // Must pass the same network/token filters as compatibility check
-        if !self.allowed_networks.is_empty()
-            && !self
-                .allowed_networks
-                .iter()
-                .any(|n| n == challenge.network())
-        {
+        if !self.matches_network_filter(challenge.network()) {
             return false;
         }
 
@@ -254,7 +244,7 @@ impl<'a> PaymentNegotiator<'a> {
         available_methods: &[PaymentMethod],
     ) -> bool {
         // Check network filter
-        if !self.matches_network_filter(requirement) {
+        if !self.matches_network_filter(requirement.network()) {
             return false;
         }
 
@@ -267,18 +257,18 @@ impl<'a> PaymentNegotiator<'a> {
         self.has_compatible_method(requirement, available_methods)
     }
 
-    /// Check if the requirement's network passes the filter.
+    /// Check if the offered network passes the filter.
     #[inline]
-    fn matches_network_filter(&self, requirement: &PaymentRequirements) -> bool {
+    fn matches_network_filter(&self, offered_network: &str) -> bool {
         if self.allowed_networks.is_empty() {
             return true;
         }
 
-        let requirement_network = crate::network::resolve_network_alias(requirement.network());
+        let offered_network = crate::network::resolve_network_alias(offered_network);
 
         self.allowed_networks
             .iter()
-            .any(|network| network == requirement_network)
+            .any(|network| network == offered_network)
     }
 
     /// Check if the token is supported (has decimals configured).

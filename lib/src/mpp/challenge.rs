@@ -121,7 +121,7 @@ impl PaymentChallenge for MppChallenge {
     }
 
     fn is_tempo(&self) -> bool {
-        crate::network::is_tempo_network(&self.network) || self.inner.method.as_str() == "tempo"
+        self.inner.method.as_str() == "tempo"
     }
 
     fn max_timeout_seconds(&self) -> u64 {
