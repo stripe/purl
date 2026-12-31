@@ -155,7 +155,8 @@ fn get_purl_error_suggestion(err: &PurlError) -> Option<String> {
             }
 
             msg.push_str(
-                "\n\nCheck your balance with 'purl balance' and add funds to your wallet.",
+                "\n\nCheck your balance with 'purl balance'. Use 'purl inspect <url>' to see other offers. \
+                 If another supported network is funded, select it with '--network <network>'.",
             );
             Some(msg)
         }

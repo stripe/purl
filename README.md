@@ -62,6 +62,19 @@ payment destination directly instead. This also applies to the library client;
 applications relying on cross-origin paid redirects must use the destination URL.
 Same-origin redirects and ordinary non-payment redirects continue to work.
 
+### Insufficient funds on an x402 request
+
+Use `purl balance` and `purl inspect <url>` to compare the wallet balance with
+the asset and network of each offer. If a funded offer meets your payment
+policy, preview it with `purl --dry-run --network <network> <url>`. The client
+does not switch networks or retry a rejected payment automatically.
+
+For example, native USDC on Arbitrum cannot cover a Base mainnet USDC
+payment directly. If Base is required, fund your own Base wallet first.
+An optional [Arbitrum to Base USDC quote on Bitpont](https://www.bitpont.com/bridge/arbitrum/usdc/base/usdc/)
+shows the minimum you could receive after fees. Recheck the balance before
+retrying. Keep testnet payments separate from mainnet funds.
+
 ## Development
 
 ```bash

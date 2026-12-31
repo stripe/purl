@@ -14,12 +14,12 @@ use crate::request::RequestContext;
 use crate::terminal::{sanitize, truncate_end, truncate_middle};
 
 /// Handle payment required (402) response
-pub async fn handle_payment_request(
+pub async fn handle_payment_request<'a>(
     config: &Config,
     request_ctx: &RequestContext,
     url: &str,
-    challenges: Vec<Box<dyn PaymentChallenge>>,
-) -> Result<HttpResponse> {
+    challenges: &'a [Box<dyn PaymentChallenge>],
+) -> Result<(HttpResponse, &'a dyn PaymentChallenge)> {
     if request_ctx.cli.is_verbose() && request_ctx.cli.should_show_output() {
         eprintln!();
         eprintln!("Payment Required (402)");
@@ -64,7 +64,7 @@ pub async fn handle_payment_request(
         eprintln!();
     }
 
-    let selected = select_challenge(config, &challenges, &request_ctx.cli)?;
+    let selected = select_challenge(config, challenges, &request_ctx.cli)?;
 
     // Resolve the protocol from the selected challenge
     let protocol = PROTOCOL_REGISTRY
@@ -83,7 +83,7 @@ pub async fn handle_payment_request(
     }
 
     if request_ctx.cli.dry_run {
-        return handle_dry_run(config, selected);
+        return handle_dry_run(config, selected).map(|response| (response, selected));
     }
 
     if request_ctx.cli.confirm {
@@ -173,7 +173,7 @@ pub async fn handle_payment_request(
 
     display_settlement_info(&request_ctx.cli, protocol, &response)?;
 
-    Ok(response)
+    Ok((response, selected))
 }
 
 /// Handle dry-run mode
