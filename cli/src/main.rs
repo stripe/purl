@@ -242,8 +242,8 @@ async fn make_request(cli: Cli) -> Result<()> {
         );
     }
 
-    let response =
-        handle_payment_request(&config, &request_ctx, &challenge_url, challenges).await?;
+    let (response, attempted) =
+        handle_payment_request(&config, &request_ctx, &challenge_url, &challenges).await?;
 
     // If still 402 after payment attempt, check for specific error codes
     if response.is_payment_required() {
@@ -253,46 +253,31 @@ async fn make_request(cli: Cli) -> Result<()> {
             {
                 if let Some(error_msg) = requirements.error() {
                     if error_msg == "insufficient_funds" {
-                        let (required, balance, asset, network) =
-                            if let Some(req) = requirements.accepts().first() {
-                                let network_str = req.network().to_string();
-                                let asset_str = req.asset().to_string();
-
-                                let required_amount = if let Ok(amt) = req.parse_max_amount() {
-                                    Some(format_amount_human(
-                                        amt.as_atomic_units(),
-                                        &network_str,
-                                        &asset_str,
-                                    ))
-                                } else {
-                                    Some("Unspecified amount".to_string())
-                                };
-
-                                let balance_str =
-                                    get_user_balance(&config, &network_str, &asset_str).await;
-
-                                let symbol = get_token_symbol(&network_str, &asset_str);
-
-                                let canonical_network =
-                                    purl_lib::network::resolve_network_alias(&network_str);
-                                let network_display = terminal::sanitize(canonical_network);
-
-                                (
-                                    required_amount,
-                                    balance_str,
-                                    Some(symbol),
-                                    Some(network_display),
-                                )
-                            } else {
-                                (None, None, None, None)
-                            };
-
+                        // A second 402 can reorder the offers or change the price.
+                        // Keep the network and price used for the payment attempt.
+                        let network = attempted.network();
+                        let asset = attempted.asset();
+                        let required = attempted
+                            .amount()
+                            .parse::<u128>()
+                            .ok()
+                            .map(|amount| format_amount_human(amount, network, asset));
+                        let balance = if requirements
+                            .accepts()
+                            .iter()
+                            .any(|offer| offer.network() == network && offer.asset() == asset)
+                        {
+                            get_user_balance(&config, network, asset).await
+                        } else {
+                            None
+                        };
+                        let canonical = purl_lib::network::resolve_network_alias(network);
                         return Err(purl_lib::PurlError::InsufficientBalance {
                             message: error_msg.to_string(),
                             required,
                             balance,
-                            asset,
-                            network,
+                            asset: Some(get_token_symbol(canonical, asset)),
+                            network: Some(terminal::sanitize(canonical)),
                         }
                         .into());
                     }

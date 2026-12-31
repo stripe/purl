@@ -74,18 +74,19 @@ fn spawn_server() -> (String, thread::JoinHandle<()>) {
 #[test]
 fn insufficient_funds_output_neutralizes_server_controlled_values() {
     let (url, server) = spawn_server();
-    let temp_dir = TestConfigBuilder::new().with_default_evm().build();
+    let temp_dir = TestConfigBuilder::new().build();
 
     let mut std_cmd = test_command(&temp_dir);
     std_cmd
         .env("NO_COLOR", "1")
+        // Windows resolves the user profile independently of HOME.
+        .arg("--config")
+        .arg(temp_dir.path().join(".purl/config.toml"))
         .args(["--private-key", TEST_EVM_KEY, &url]);
     let output = assert_cmd::Command::from_std(std_cmd)
         .timeout(Duration::from_secs(60))
         .output()
         .expect("run purl");
-    server.join().expect("server thread");
-
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr).to_string();
     let stdout = String::from_utf8_lossy(&output.stdout).to_string();
@@ -96,6 +97,18 @@ fn insufficient_funds_output_neutralizes_server_controlled_values() {
             "unexpected control character in output: {text:?}"
         );
     }
+
+    // The failed payment used Base Sepolia, even though the second 402
+    // returns a different offer. Do not direct funds to the new network.
+    assert!(stderr.contains("base-sepolia"), "wrong network: {stderr:?}");
+    assert!(
+        stderr.contains("Required: 0.001000 USDC"),
+        "wrong amount: {stderr:?}"
+    );
+    assert!(
+        stderr.contains("--network"),
+        "missing selection hint: {stderr:?}"
+    );
 
     // Normal guidance survives.
     assert!(
@@ -114,4 +127,6 @@ fn insufficient_funds_output_neutralizes_server_controlled_values() {
             "injected text on its own line: {stderr:?}"
         );
     }
+
+    server.join().expect("server thread");
 }
